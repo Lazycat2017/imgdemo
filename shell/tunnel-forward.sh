@@ -892,7 +892,7 @@ add_iptables_forward() {
     fi
     localport=$(normalize_port_spec "$localport")
 
-    read -r -p "目标 IPv4 地址或域名 (支持 DDNS 动态域名): " remotehost || return 1
+    read -r -p "目标 IPv4 地址或域名 (支持公网 IP、内网/CCN IP 或 DDNS 域名): " remotehost || return 1
     if ! is_valid_forward_host "$remotehost"; then
         msg_err "目标 IPv4 地址或域名格式无效"
         return 1
@@ -2636,7 +2636,7 @@ main_menu() {
         echo "     3) 查看 GRE 隧道状态"
         echo "     4) 删除 GRE 隧道"
         echo ""
-        echo -e "  ${cyan}【直连端口转发 (iptables)】${reset}"
+        echo -e "  ${cyan}【直连 / 内网端口转发 (iptables，支持公网 / CCN / VPC 专线)】${reset}"
         echo "     5) 添加直连转发规则 (支持单端口 / 等长端口段 / 域名)"
         echo "     6) 删除直连转发规则"
         echo "     7) 查看直连转发规则"

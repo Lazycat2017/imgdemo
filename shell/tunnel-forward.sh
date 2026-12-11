@@ -386,37 +386,36 @@ create_gre_tunnel_unlocked() {
 
 render_tunnel_netdev() {
     local tun_name=$1 tun_type=$2 local_addr=$3 remote_addr=$4 mtu_val=$5
-    cat <<EOFNETDEV
-[NetDev]
-Name=$tun_name
-Kind=$tun_type
-MTUBytes=$mtu_val
-
-[Tunnel]
-Independent=yes
-Local=$local_addr
-Remote=$remote_addr
-TTL=255
-EOFNETDEV
-    [[ "$tun_type" != ip6gre ]] || echo 'EncapsulationLimit=none'
+    printf '%s\n' \
+        "[NetDev]" \
+        "Name=$tun_name" \
+        "Kind=$tun_type" \
+        "MTUBytes=$mtu_val" \
+        "" \
+        "[Tunnel]" \
+        "Independent=yes" \
+        "Local=$local_addr" \
+        "Remote=$remote_addr" \
+        "TTL=255"
+    [[ "$tun_type" != ip6gre ]] || printf '%s\n' 'EncapsulationLimit=none'
 }
 
 render_tunnel_ifupdown() {
     local tun_name=$1 tun_type=$2 local_addr=$3 remote_addr=$4 inner_ip=$5 mtu_val=$6 mask
     mask=$(prefix_to_netmask "${inner_ip##*/}") || return 1
-    cat <<EOFIFACE
-auto $tun_name
-iface $tun_name inet static
-    address ${inner_ip%/*}
-    netmask $mask
-EOFIFACE
+    printf '%s\n' \
+        "auto $tun_name" \
+        "iface $tun_name inet static" \
+        "    address ${inner_ip%/*}" \
+        "    netmask $mask"
     if [[ "$tun_type" == gre ]]; then
-        echo "    pre-up ip link show dev $tun_name >/dev/null 2>&1 || ip tunnel add $tun_name mode gre remote $remote_addr local $local_addr ttl 255"
+        printf '%s\n' "    pre-up ip link show dev $tun_name >/dev/null 2>&1 || ip tunnel add $tun_name mode gre remote $remote_addr local $local_addr ttl 255"
     else
-        echo "    pre-up ip link show dev $tun_name >/dev/null 2>&1 || ip link add $tun_name type ip6gre local $local_addr remote $remote_addr ttl 255 encaplimit none"
+        printf '%s\n' "    pre-up ip link show dev $tun_name >/dev/null 2>&1 || ip link add $tun_name type ip6gre local $local_addr remote $remote_addr ttl 255 encaplimit none"
     fi
-    echo "    post-up ip link set dev $tun_name mtu $mtu_val"
-    echo "    post-down ip link del $tun_name"
+    printf '%s\n' \
+        "    post-up ip link set dev $tun_name mtu $mtu_val" \
+        "    post-down ip link del $tun_name"
 }
 
 ask_persist_tunnel() {
@@ -999,11 +998,10 @@ write_forward_service_script() {
     printf '#!/bin/bash\n' || return 1
     declare -p red green yellow cyan bold reset BASE_DIR FORWARD_CONF GRE_CONF TUNNEL_CONF BBR_SYSCTL_CONF BBR_MODULES_CONF BBR_ORIG_CONF XANMOD_KEY_URL XANMOD_REPO XANMOD_KEYRING XANMOD_LIST || return 1
     declare -f || return 1
-    cat <<'DAEMONEOF'
-if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
-    run_tunnel_forward "$@"
-fi
-DAEMONEOF
+    printf '%s\n' \
+        'if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then' \
+        '    run_tunnel_forward "$@"' \
+        'fi'
 }
 
 install_local_command() (
@@ -1099,23 +1097,19 @@ setup_forward_service() (
         exit "$install_status"' EXIT
     write_forward_service_script > "$staged_script" &&
         bash -n "$staged_script" && chmod 0755 "$staged_script" || return 1
-    if ! cat > "$staged_unit" <<'SERVICEEOF'
-[Unit]
-Description=Tunnel Forward - iptables Port Forwarding and DDNS Daemon
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-ExecStart=/bin/bash /usr/local/bin/tunnel-forward-dnat.sh --forward-daemon
-Restart=always
-RestartSec=10
-
-[Install]
-WantedBy=multi-user.target
-SERVICEEOF
-    then
-        return 1
-    fi
+    printf '%s\n' \
+        '[Unit]' \
+        'Description=Tunnel Forward - iptables Port Forwarding and DDNS Daemon' \
+        'After=network-online.target' \
+        'Wants=network-online.target' \
+        '' \
+        '[Service]' \
+        'ExecStart=/bin/bash /usr/local/bin/tunnel-forward-dnat.sh --forward-daemon' \
+        'Restart=always' \
+        'RestartSec=10' \
+        '' \
+        '[Install]' \
+        'WantedBy=multi-user.target' > "$staged_unit" || return 1
     chmod 0644 "$staged_unit" || return 1
     enable_ip_forward || return 1
     enabled_state=$(systemctl is-enabled tunnel-forward.service 2>/dev/null) || :
@@ -1447,42 +1441,37 @@ setup_gre_nft_service() (
     fi
     {
         printf '#!/bin/bash\nset -euo pipefail\nexport PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"\nBASE_DIR=%q\n' "$BASE_DIR"
-        cat <<'LOADEREOF'
-exec 9>"$BASE_DIR/forward.lock"
-flock -x 9
-sysctl -w net.ipv4.ip_forward=1 >/dev/null
-[ "$(sysctl -n net.ipv4.ip_forward)" = 1 ]
-nft -f "$BASE_DIR/nftables-gre.conf"
-if [ -f "$BASE_DIR/gre-forward-filter.rules" ]; then
-    {
-        sed '$d' "$BASE_DIR/gre-forward-filter.rules"
-        if ! iptables -w 5 -C FORWARD -j TF_GRE_FORWARD 2>/dev/null; then
-            printf '%s\n' '-I FORWARD 1 -j TF_GRE_FORWARD'
-        fi
-        printf '%s\n' COMMIT
-    } | iptables-restore -w 5 --noflush
-fi
-LOADEREOF
+        printf '%s\n' \
+            'exec 9>"$BASE_DIR/forward.lock"' \
+            'flock -x 9' \
+            'sysctl -w net.ipv4.ip_forward=1 >/dev/null' \
+            '[ "$(sysctl -n net.ipv4.ip_forward)" = 1 ]' \
+            'nft -f "$BASE_DIR/nftables-gre.conf"' \
+            'if [ -f "$BASE_DIR/gre-forward-filter.rules" ]; then' \
+            '    {' \
+            '        sed '\''$d'\'' "$BASE_DIR/gre-forward-filter.rules"' \
+            '        if ! iptables -w 5 -C FORWARD -j TF_GRE_FORWARD 2>/dev/null; then' \
+            '            printf '\''%s\n'\'' '\''-I FORWARD 1 -j TF_GRE_FORWARD'\''' \
+            '        fi' \
+            '        printf '\''%s\n'\'' COMMIT' \
+            '    } | iptables-restore -w 5 --noflush' \
+            'fi'
     } > "$work/loader.new" || return 1
     bash -n "$work/loader.new" && chmod 0700 "$work/loader.new" || return 1
-    if ! cat > "$unit_work/unit.new" <<SVCEOF
-[Unit]
-Description=Tunnel Forward - GRE nftables Rules Loader
-After=network-online.target nftables.service
-Wants=network-online.target
-
-[Service]
-Type=oneshot
-RemainAfterExit=yes
-ExecStart=/bin/bash $loader
-ExecReload=/bin/bash $loader
-
-[Install]
-WantedBy=multi-user.target
-SVCEOF
-    then
-        return 1
-    fi
+    printf '%s\n' \
+        '[Unit]' \
+        'Description=Tunnel Forward - GRE nftables Rules Loader' \
+        'After=network-online.target nftables.service' \
+        'Wants=network-online.target' \
+        '' \
+        '[Service]' \
+        'Type=oneshot' \
+        'RemainAfterExit=yes' \
+        "ExecStart=/bin/bash $loader" \
+        "ExecReload=/bin/bash $loader" \
+        '' \
+        '[Install]' \
+        'WantedBy=multi-user.target' > "$unit_work/unit.new" || return 1
     chmod 0644 "$unit_work/unit.new" || return 1
     if mv -- "$work/loader.new" "$loader" && mv -- "$unit_work/unit.new" "$unit" && systemctl daemon-reload; then
         enable_attempted=1
@@ -1564,31 +1553,34 @@ rebuild_nftables() {
             fi
         done
     done < "$config"
-    if ! cat > "$work/nft.new" <<NFTEOF
-#!/usr/sbin/nft -f
-# 本文件以一个 nft 事务替换脚本自己的表；可重复加载。
-add table ip tunnel_forward
-delete table ip tunnel_forward
-add table inet mss_clamp
-delete table inet mss_clamp
-table ip tunnel_forward {
-    chain prerouting {
-        type nat hook prerouting priority dstnat; policy accept;
-$(printf '%b' "$prerouting")
-    }
-    chain postrouting {
-        type nat hook postrouting priority srcnat; policy accept;
-$(printf '%b' "$postrouting")
-    }
-}
-table inet mss_clamp {
-    chain forward {
-        type filter hook forward priority mangle; policy accept;
-$(printf '%b' "$mss")
-    }
-}
-NFTEOF
-    then
+    if ! {
+        printf '%s\n' \
+            '#!/usr/sbin/nft -f' \
+            '# 本文件以一个 nft 事务替换脚本自己的表；可重复加载。' \
+            'add table ip tunnel_forward' \
+            'delete table ip tunnel_forward' \
+            'add table inet mss_clamp' \
+            'delete table inet mss_clamp' \
+            'table ip tunnel_forward {' \
+            '    chain prerouting {' \
+            '        type nat hook prerouting priority dstnat; policy accept;'
+        [[ -z "$prerouting" ]] || printf '%b' "$prerouting"
+        printf '%s\n' \
+            '    }' \
+            '    chain postrouting {' \
+            '        type nat hook postrouting priority srcnat; policy accept;'
+        [[ -z "$postrouting" ]] || printf '%b' "$postrouting"
+        printf '%s\n' \
+            '    }' \
+            '}' \
+            'table inet mss_clamp {' \
+            '    chain forward {' \
+            '        type filter hook forward priority mangle; policy accept;'
+        [[ -z "$mss" ]] || printf '%b' "$mss"
+        printf '%s\n' \
+            '    }' \
+            '}'
+    } > "$work/nft.new"; then
         rm -rf -- "$work"
         return 1
     fi
